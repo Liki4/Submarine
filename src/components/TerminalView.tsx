@@ -2754,7 +2754,6 @@ const TerminalView = ({
         term.options.fontSize = size;
         term.options.fontFamily = family;
         try {
-          term.clearTextureAtlas();
           fitAddon.fit();
           term.refresh(0, Math.max(0, term.rows - 1));
         } catch { /* hidden tab (0×0) — the ResizeObserver refits on show */ }
@@ -2879,8 +2878,12 @@ const TerminalView = ({
       searchAddon.dispose();
       searchAddonRef.current = null;
       rendererDisposed = true;
+      const webglCanvas = rendererAddon instanceof WebglAddon
+        ? term.element?.querySelector<HTMLCanvasElement>('.xterm-screen canvas') ?? null
+        : null;
       try { rendererAddon?.dispose(); } catch { /* already gone */ }
       rendererAddon = null;
+      try { webglCanvas?.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* ignore */ }
       try { unicode11Addon.dispose(); } catch { /* already gone */ }
       disposeTerminal(term);
       // Only the PTY owner tears the backend PTY down on unmount.
