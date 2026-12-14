@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Terminal } from 'xterm';
+import { Terminal } from '@xterm/xterm';
 import { disposeTerminal } from '../util/xtermDispose';
-import { FitAddon } from 'xterm-addon-fit';
-import { SearchAddon, ISearchOptions } from 'xterm-addon-search';
+import { FitAddon } from '@xterm/addon-fit';
+import { SearchAddon, ISearchOptions } from '@xterm/addon-search';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import 'xterm/css/xterm.css';
+import '@xterm/xterm/css/xterm.css';
 import { ClipboardPaste, Copy, KeyRound, TextSelect } from 'lucide-react';
 import { useIsNarrow } from '../hooks/useViewport';
 import { MobileKeyBar, ModifiersState, ModKey, SpecialKey } from './MobileKeyBar';
@@ -2626,7 +2626,7 @@ const TerminalView = ({
           drawnTimer = 0;
           if (drawnBytes) invoke('terminal_drawn', { terminalId, bytes: drawnBytes }).catch(() => {});
           drawnBytes = 0;
-          const { SerializeAddon } = await import('xterm-addon-serialize');
+          const { SerializeAddon } = await import('@xterm/addon-serialize');
           const serializer = new SerializeAddon();
           term.loadAddon(serializer);
           let data: string;
