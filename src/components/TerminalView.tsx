@@ -3,6 +3,9 @@ import { Terminal } from '@xterm/xterm';
 import { disposeTerminal } from '../util/xtermDispose';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon, ISearchOptions } from '@xterm/addon-search';
+import { WebglAddon } from '@xterm/addon-webgl';
+import { CanvasAddon } from '@xterm/addon-canvas';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import '@xterm/xterm/css/xterm.css';
@@ -1146,6 +1149,7 @@ const TerminalView = ({
       drawBoldTextInBrightColors: readBoldBright(),
       minimumContrastRatio: readMinContrast() ? READABLE_CONTRAST : 1,
       allowProposedApi: true,
+      rescaleOverlappingGlyphs: true,
       // Inside a program that takes the mouse (vi with mouse=a, mc, htop) a
       // plain drag goes to the program, and xterm selects on Shift+drag
       // instead, as PuTTY does. A Mac has no such key by default: this turns
@@ -1191,6 +1195,9 @@ const TerminalView = ({
     const searchAddon = new SearchAddon();
     searchAddonRef.current = searchAddon;
     term.loadAddon(searchAddon);
+    const unicode11Addon = new Unicode11Addon();
+    term.loadAddon(unicode11Addon);
+    term.unicode.activeVersion = '11';
     // The folder the shell says it is in (#245); xterm has no use of its own
     // for these. OSC 1337 carries other iTerm2 commands too, which stay ignored.
     const folder = (f: ShellFolder | null) => {
@@ -1251,6 +1258,32 @@ const TerminalView = ({
         syncViewport();
         if (!viewport._ignoreNextScrollEvent && box.scrollTop !== before) viewport._ignoreNextScrollEvent = true;
       };
+    }
+
+    let rendererDisposed = false;
+    let rendererAddon: WebglAddon | CanvasAddon | null = null;
+    const mountCanvasRenderer = () => {
+      if (rendererDisposed) return;
+      try {
+        const canvasAddon = new CanvasAddon();
+        term.loadAddon(canvasAddon);
+        rendererAddon = canvasAddon;
+      } catch {
+        rendererAddon = null;
+      }
+    };
+    try {
+      const webglAddon = new WebglAddon();
+      webglAddon.onContextLoss(() => {
+        if (rendererDisposed || rendererAddon !== webglAddon) return;
+        try { webglAddon.dispose(); } catch { /* already gone */ }
+        rendererAddon = null;
+        mountCanvasRenderer();
+      });
+      term.loadAddon(webglAddon);
+      rendererAddon = webglAddon;
+    } catch {
+      mountCanvasRenderer();
     }
 
     // The cursor blinks while the terminal is in use and holds still
@@ -2717,6 +2750,7 @@ const TerminalView = ({
         term.options.fontSize = size;
         term.options.fontFamily = family;
         try {
+          term.clearTextureAtlas();
           fitAddon.fit();
           term.refresh(0, Math.max(0, term.rows - 1));
         } catch { /* hidden tab (0×0) — the ResizeObserver refits on show */ }
@@ -2839,6 +2873,10 @@ const TerminalView = ({
       unlistenPromise.then(unlisten => unlisten());
       searchAddon.dispose();
       searchAddonRef.current = null;
+      rendererDisposed = true;
+      try { rendererAddon?.dispose(); } catch { /* already gone */ }
+      rendererAddon = null;
+      try { unicode11Addon.dispose(); } catch { /* already gone */ }
       disposeTerminal(term);
       // Only the PTY owner tears the backend PTY down on unmount.
       // Attach-only viewers unmount without closing so the primary
