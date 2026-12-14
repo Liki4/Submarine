@@ -17,7 +17,8 @@ export const DEFAULT_FONT_SIZE = 14;
 // Mono cover Android — instead of everything but Windows landing on Courier New.
 export const DEFAULT_FONT_STACK =
   'Consolas, ui-monospace, Menlo, Monaco, "Cascadia Mono", "DejaVu Sans Mono", ' +
-  '"Ubuntu Mono", "Liberation Mono", "Noto Sans Mono", "Droid Sans Mono", "Courier New", monospace';
+  '"Ubuntu Mono", "Liberation Mono", "Noto Sans Mono", "Droid Sans Mono", "Courier New", ' +
+  '"Symbols Nerd Font Mono", "Symbols Nerd Font", monospace';
 
 // Fonts shipped with the app (always available, on every device). The picker
 // lists these first, then every font installed on this device.
