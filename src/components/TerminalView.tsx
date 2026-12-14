@@ -1584,15 +1584,30 @@ const TerminalView = ({
       const m = modifiersRef.current;
       if (m.ctrl !== "off" || m.alt !== "off" || m.shift !== "off") setTimeout(flushComposition);
     };
+    let lastCommit = -Infinity;
     // xterm sends the word from a timer, set before this one. A tap can come
     // first, so until then the key bar waits (see sendSpecialKey).
-    const onCompositionEnd = () => {
+    const onCompositionEnd = (ev: CompositionEvent) => {
+      lastCommit = ev.data ? performance.now() : -Infinity;
       composingRef.current = "";
       compositionEndingRef.current = true;
       setTimeout(() => { compositionEndingRef.current = false; });
     };
     term.textarea?.addEventListener("compositionupdate", onCompositionUpdate);
     term.textarea?.addEventListener("compositionend", onCompositionEnd);
+
+    // On macOS, WebKit can deliver IME text before its keydown. A modifier
+    // or the Space that just committed a word would make xterm skip that text
+    // until keyup (xterm.js #6144).
+    const onMacKeyDown = (ev: KeyboardEvent) => {
+      const commitSpace = ev.keyCode === 229 && ev.code === 'Space' &&
+        !ev.isComposing && !composingRef.current && performance.now() - lastCommit < 50;
+      lastCommit = -Infinity;
+      if (commitSpace || (ev.keyCode !== 229 && (ev.key === 'Shift' || ev.key === 'CapsLock'))) {
+        ev.stopPropagation();
+      }
+    };
+    const onMacKeyUp = () => { lastCommit = -Infinity; };
 
     // Android (#314): a keyboard app that types a key without a composition
     // (Gboard committing a key at once, keys that come in a fast burst) sends a
@@ -1633,6 +1648,9 @@ const TerminalView = ({
     if (IS_ANDROID) {
       term.element?.addEventListener("keydown", onAndroidKeyDown, true);
       term.textarea?.addEventListener("input", onAndroidInput);
+    } else if (IS_MAC && !IS_IOS) {
+      term.element?.addEventListener("keydown", onMacKeyDown, true);
+      term.element?.addEventListener("keyup", onMacKeyUp, true);
     }
 
     // ---- Copy on select / paste on right-click --------------------------------
@@ -2795,6 +2813,8 @@ const TerminalView = ({
       term.textarea?.removeEventListener("compositionend", onCompositionEnd);
       term.element?.removeEventListener("keydown", onAndroidKeyDown, true);
       term.textarea?.removeEventListener("input", onAndroidInput);
+      term.element?.removeEventListener("keydown", onMacKeyDown, true);
+      term.element?.removeEventListener("keyup", onMacKeyUp, true);
       term.textarea?.removeEventListener('focus', onTextareaFocus);
       if (inputRef.current === handleData) inputRef.current = null;
       onResizeDisposable.dispose();
