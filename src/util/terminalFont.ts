@@ -10,22 +10,6 @@ export const MIN_FONT_SIZE = 1;
 export const MAX_FONT_SIZE = 99;
 export const DEFAULT_FONT_SIZE = 14;
 
-// Installed Nerd Font symbol/mono faces before generic monospace render PUA
-// icons without affecting the primary monospace glyphs.
-export const NERD_FONT_FALLBACK =
-  '"Symbols Nerd Font Mono", "Symbols Nerd Font", ' +
-  '"JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "JetBrainsMono NFM", "JetBrainsMono NF", ' +
-  '"MesloLGS NF", "MesloLGS Nerd Font Mono", "MesloLGS Nerd Font", ' +
-  '"FiraCode Nerd Font Mono", "FiraCode Nerd Font", "FiraCode NFM", "FiraCode NF", ' +
-  '"Hack Nerd Font Mono", "Hack Nerd Font", "Hack NFM", "Hack NF", ' +
-  '"CaskaydiaMono Nerd Font Mono", "CaskaydiaMono Nerd Font", "CaskaydiaMono NFM", "CaskaydiaMono NF", ' +
-  '"CaskaydiaCove Nerd Font Mono", "CaskaydiaCove Nerd Font", "CaskaydiaCove NFM", "CaskaydiaCove NF", ' +
-  '"SauceCodePro Nerd Font Mono", "SauceCodePro Nerd Font", ' +
-  '"UbuntuMono Nerd Font Mono", "UbuntuMono Nerd Font", ' +
-  '"BlexMono Nerd Font Mono", "BlexMono Nerd Font", ' +
-  '"Iosevka Nerd Font Mono", "Iosevka Nerd Font", ' +
-  '"DejaVuSansM Nerd Font Mono", "DejaVuSansM Nerd Font"';
-
 // Fallback stack appended after whatever the user picks, so a font that isn't
 // installed on this device degrades to a real monospace face. Consolas stays
 // first so Windows looks exactly as before; ui-monospace (SF Mono) / Menlo
@@ -34,7 +18,7 @@ export const NERD_FONT_FALLBACK =
 export const DEFAULT_FONT_STACK =
   'Consolas, ui-monospace, Menlo, Monaco, "Cascadia Mono", "DejaVu Sans Mono", ' +
   '"Ubuntu Mono", "Liberation Mono", "Noto Sans Mono", "Droid Sans Mono", "Courier New", ' +
-  `${NERD_FONT_FALLBACK}, monospace`;
+  '"Symbols Nerd Font Mono", "Symbols Nerd Font", monospace';
 
 // Fonts shipped with the app (always available, on every device). The picker
 // lists these first, then every font installed on this device.

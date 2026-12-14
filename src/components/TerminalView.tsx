@@ -3,8 +3,6 @@ import { Terminal } from '@xterm/xterm';
 import { disposeTerminal } from '../util/xtermDispose';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon, ISearchOptions } from '@xterm/addon-search';
-import { WebglAddon } from '@xterm/addon-webgl';
-import { CanvasAddon } from '@xterm/addon-canvas';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -22,7 +20,6 @@ import { READABLE_CONTRAST, readBoldBright, readMinContrast, readScheme } from '
 import { readUseLocalShell } from '../util/terminalShell';
 import { sessionLogRequest } from '../util/sessionLog';
 import { holdTerminalInput, writeTerminal } from '../util/terminalWrite';
-import { attachDesktopImeGuard } from '../util/xtermInput';
 import { readUseSshAgent } from '../util/sshAgent';
 import { readSendKeepalives } from '../util/sessionKeep';
 import { IS_MOBILE, IS_ANDROID, IS_IOS, IS_MAC } from '../util/platform';
@@ -89,7 +86,7 @@ const FIND: readonly ShortcutAction[] = ['find'];
 // match in orange. `decorations` uses the marker overlay so the highlight
 // survives scrollback and repaints (the addon's built-in selection-based
 // mode would clobber the user's own selection every keystroke). The
-// overview-ruler fields are typed as required in xterm-addon-search 0.13
+// overview-ruler fields are required by @xterm/addon-search
 // but we don't render an overview ruler (no `overviewRulerLane` on the
 // terminal), so their values are cosmetic — mirror the match colors so
 // they'd still read sensibly if a ruler were ever enabled.
@@ -138,7 +135,7 @@ const WALL_TILE_CLOSED = 'submarine-wall-tile-closed';
 // would keep the connection up. Not when a newer view has the terminal by then:
 // a server tab closed and opened again has the same first terminal.
 const shellViews = new Map<string, object>();
-// What xterm-addon-serialize leaves out of a terminal's state, for a move to
+// What @xterm/addon-serialize leaves out of a terminal's state, for a move to
 // another window: the scroll region, the mouse report format and a hidden
 // cursor, which full-screen programs set. From xterm's private fields; when
 // they aren't there, the program puts things right at its next full redraw.
@@ -985,10 +982,7 @@ const TerminalView = ({
   // Close + clear search decorations. Refocuses xterm so the user's next
   // keystroke goes to the shell, not to nowhere.
   const closeSearch = () => {
-    const addon = searchAddonRef.current;
-    // clearDecorations arrived in xterm-addon-search 0.13; guard for older
-    // typings even though our lockfile pins 0.13.0.
-    addon?.clearDecorations?.();
+    searchAddonRef.current?.clearDecorations();
     setShowSearch(false);
     // Return focus to xterm so keystrokes resume typing at the prompt.
     xtermRef.current?.focus();
@@ -1150,7 +1144,6 @@ const TerminalView = ({
       drawBoldTextInBrightColors: readBoldBright(),
       minimumContrastRatio: readMinContrast() ? READABLE_CONTRAST : 1,
       allowProposedApi: true,
-      rescaleOverlappingGlyphs: true,
       // Inside a program that takes the mouse (vi with mouse=a, mc, htop) a
       // plain drag goes to the program, and xterm selects on Shift+drag
       // instead, as PuTTY does. A Mac has no such key by default: this turns
@@ -1196,8 +1189,7 @@ const TerminalView = ({
     const searchAddon = new SearchAddon();
     searchAddonRef.current = searchAddon;
     term.loadAddon(searchAddon);
-    const unicode11Addon = new Unicode11Addon();
-    term.loadAddon(unicode11Addon);
+    term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = '11';
     // The folder the shell says it is in (#245); xterm has no use of its own
     // for these. OSC 1337 carries other iTerm2 commands too, which stay ignored.
@@ -1259,32 +1251,6 @@ const TerminalView = ({
         syncViewport();
         if (!viewport._ignoreNextScrollEvent && box.scrollTop !== before) viewport._ignoreNextScrollEvent = true;
       };
-    }
-
-    let rendererDisposed = false;
-    let rendererAddon: WebglAddon | CanvasAddon | null = null;
-    const mountCanvasRenderer = () => {
-      if (rendererDisposed) return;
-      try {
-        const canvasAddon = new CanvasAddon();
-        term.loadAddon(canvasAddon);
-        rendererAddon = canvasAddon;
-      } catch {
-        rendererAddon = null;
-      }
-    };
-    try {
-      const webglAddon = new WebglAddon();
-      webglAddon.onContextLoss(() => {
-        if (rendererDisposed || rendererAddon !== webglAddon) return;
-        try { webglAddon.dispose(); } catch { /* already gone */ }
-        rendererAddon = null;
-        mountCanvasRenderer();
-      });
-      term.loadAddon(webglAddon);
-      rendererAddon = webglAddon;
-    } catch {
-      mountCanvasRenderer();
     }
 
     // The cursor blinks while the terminal is in use and holds still
@@ -1618,15 +1584,30 @@ const TerminalView = ({
       const m = modifiersRef.current;
       if (m.ctrl !== "off" || m.alt !== "off" || m.shift !== "off") setTimeout(flushComposition);
     };
+    let lastCommit = -Infinity;
     // xterm sends the word from a timer, set before this one. A tap can come
     // first, so until then the key bar waits (see sendSpecialKey).
-    const onCompositionEnd = () => {
+    const onCompositionEnd = (ev: CompositionEvent) => {
+      lastCommit = ev.data ? performance.now() : -Infinity;
       composingRef.current = "";
       compositionEndingRef.current = true;
       setTimeout(() => { compositionEndingRef.current = false; });
     };
     term.textarea?.addEventListener("compositionupdate", onCompositionUpdate);
     term.textarea?.addEventListener("compositionend", onCompositionEnd);
+
+    // On macOS, WebKit can deliver IME text before its keydown. A modifier
+    // or the Space that just committed a word would make xterm skip that text
+    // until keyup (xterm.js #6144).
+    const onMacKeyDown = (ev: KeyboardEvent) => {
+      const commitSpace = ev.keyCode === 229 && ev.code === 'Space' &&
+        !ev.isComposing && !composingRef.current && performance.now() - lastCommit < 50;
+      lastCommit = -Infinity;
+      if (commitSpace || (ev.keyCode !== 229 && (ev.key === 'Shift' || ev.key === 'CapsLock'))) {
+        ev.stopPropagation();
+      }
+    };
+    const onMacKeyUp = () => { lastCommit = -Infinity; };
 
     // Android (#314): a keyboard app that types a key without a composition
     // (Gboard committing a key at once, keys that come in a fast burst) sends a
@@ -1664,12 +1645,12 @@ const TerminalView = ({
       if (e.inputType.startsWith("delete")) inputRef.current?.("\x7f");
       else if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") inputRef.current?.("\r");
     };
-    let detachDesktopImeGuard: (() => void) | null = null;
     if (IS_ANDROID) {
       term.element?.addEventListener("keydown", onAndroidKeyDown, true);
       term.textarea?.addEventListener("input", onAndroidInput);
-    } else if (term.element) {
-      detachDesktopImeGuard = attachDesktopImeGuard(term.element, () => Boolean(composingRef.current));
+    } else if (IS_MAC && !IS_IOS) {
+      term.element?.addEventListener("keydown", onMacKeyDown, true);
+      term.element?.addEventListener("keyup", onMacKeyUp, true);
     }
 
     // ---- Copy on select / paste on right-click --------------------------------
@@ -2832,7 +2813,8 @@ const TerminalView = ({
       term.textarea?.removeEventListener("compositionend", onCompositionEnd);
       term.element?.removeEventListener("keydown", onAndroidKeyDown, true);
       term.textarea?.removeEventListener("input", onAndroidInput);
-      detachDesktopImeGuard?.();
+      term.element?.removeEventListener("keydown", onMacKeyDown, true);
+      term.element?.removeEventListener("keyup", onMacKeyUp, true);
       term.textarea?.removeEventListener('focus', onTextareaFocus);
       if (inputRef.current === handleData) inputRef.current = null;
       onResizeDisposable.dispose();
@@ -2877,14 +2859,6 @@ const TerminalView = ({
       unlistenPromise.then(unlisten => unlisten());
       searchAddon.dispose();
       searchAddonRef.current = null;
-      rendererDisposed = true;
-      const webglCanvas = rendererAddon instanceof WebglAddon
-        ? term.element?.querySelector<HTMLCanvasElement>('.xterm-screen canvas') ?? null
-        : null;
-      try { rendererAddon?.dispose(); } catch { /* already gone */ }
-      rendererAddon = null;
-      try { webglCanvas?.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* ignore */ }
-      try { unicode11Addon.dispose(); } catch { /* already gone */ }
       disposeTerminal(term);
       // Only the PTY owner tears the backend PTY down on unmount.
       // Attach-only viewers unmount without closing so the primary
